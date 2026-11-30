@@ -71,6 +71,10 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px}
 <details style="margin-top:10px"><summary>지표 선행성 요약 (시각 t의 지표가 이후 마감까지 라인 이동을 맞혔는지)</summary><div class="tablewrap"><table id="fstat"></table></div></details>
 </section>
 
+<section><h2>신호 패킷 성적표 (그림자)</h2>
+<div class="note" style="margin:0 0 8px">결정 시각 각 신호가 시장과 다르게 본 방향으로, 그 뒤 마감 배당이 움직였는지. 선행 상관·같은 방향이 높을수록 시장보다 먼저 정보를 잡는 신호. 베팅 판단에는 아직 쓰지 않음.</div>
+<div class="tablewrap"><table id="sigs"></table></div><div class="note" id="sigwf"></div></section>
+
 <section><h2>일일 점검표</h2><div class="tablewrap"><table id="health"></table></div></section>
 
 <section><h2>운영 상태</h2><div class="kv" id="ops" style="max-width:520px"></div></section>
@@ -110,8 +114,8 @@ const ds=(label,color,pts,extra={})=>({label,data:pts,borderColor:color,backgrou
 
 let FLOW=[],FEV=[];
 async function render(){
-  const [sum,eq,bets,daily,model,health,ops,flow,fev,fst]=await Promise.all(
-   ["summary","equity","bets","daily","model","health","ops","flow","flow_events","flow_stats"].map(load));
+  const [sum,eq,bets,daily,model,health,ops,flow,fev,fst,sigs]=await Promise.all(
+   ["summary","equity","bets","daily","model","health","ops","flow","flow_events","flow_stats","signals"].map(load));
   const o=ops[0]||{};
   document.getElementById("stamp").textContent=`데이터 기준 ${kst(o.exported_at)} (한국 시각) · 모델 ${o.model_version||"–"}`;
 
@@ -152,6 +156,13 @@ async function render(){
   const okv=[["남은 배당 크레딧",o.credits_remaining],["마지막 배당 수집",kst(o.last_odds_snapshot)],["다음 자동 점검일",o.next_check_date],["점검일",o.check_dates],
    ["규칙 버전",o.rules_version],["누적 결정",o.total_decisions],["누적 베팅",o.total_bets]];
   document.getElementById("ops").innerHTML=okv.map(([k,v])=>`<span>${k}</span><b>${esc(v??"–")}</b>`).join("");
+
+  const sp=sigs.filter(r=>r.packet!=="_walk_forward"),wf=sigs.find(r=>r.packet==="_walk_forward");
+  const f3=v=>v==null?"–":(v>0?"+":"")+v.toFixed(3);
+  table("sigs",[["신호",r=>esc(r.name)],["표본",r=>r.n_close,"num"],["선행 상관",r=>`<span class="${cls(r.lead_corr)}">${f3(r.lead_corr)}</span>`,"num"],
+   ["같은 방향",r=>r.same_dir==null?"–":Math.round(r.same_dir*100)+"%","num"],["포착 계수",r=>f3(r.capture),"num"],
+   ["결과 Δlog loss",r=>r.d_ll_outcome==null?"–":r.d_ll_outcome.toFixed(4),"num"],["가중치",r=>f3(r.weight),"num"],["상태",r=>esc(r.status)]],sp);
+  document.getElementById("sigwf").textContent=wf?`적응형 가중치 그림자 평가: ${wf.n}건, 마감 대비 log loss 적응형 ${wf.ll_close_adaptive?.toFixed(4)} vs 시장 ${wf.ll_close_market?.toFixed(4)}`:"적응형 가중치 그림자 평가: 표본 40건이 쌓이면 시작";
 
   FLOW=flow;FEV=fev;
   const games=[...new Map(flow.map(r=>[r.game_id,r])).values()].sort((a,b)=>String(b.tip).localeCompare(String(a.tip)));
