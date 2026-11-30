@@ -1,1 +1,3 @@
-# nba-quant-dashboard
+# NBA 퀀트 가상 베팅 대시보드
+
+가상 베팅(실제 돈 아님) 기록. 비공개 저장소의 GitHub Actions가 매시간 자동으로 갱신합니다.

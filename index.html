@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NBA 퀀트 가상 베팅 대시보드</title>
+<script src="chart.umd.min.js"></script>
+<style>
+:root{--bg:#f6f6f4;--surface:#fff;--text:#191919;--muted:#666;--line:#e3e3df;--grid:#ececea;
+--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--good:#008a17;--bad:#d03b3c;--warn:#b77900}
+@media (prefers-color-scheme:dark){:root{--bg:#121212;--surface:#191919;--text:#efefef;--muted:#9c9c9c;--line:#2c2c2c;--grid:#262626;
+--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--good:#0aac23;--bad:#eb6263;--warn:#d28e05}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:4px 0 2px}h2{font-size:16px;margin:0 0 10px}
+.sub{color:var(--muted);font-size:13px}
+section{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;margin:14px 0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+.card{border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--surface)}
+.card .name{display:flex;align-items:center;gap:6px;font-weight:600}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+.big{font-size:22px;font-weight:700;margin:4px 0;font-variant-numeric:tabular-nums}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:13px;color:var(--muted)}
+.kv b{color:var(--text);font-weight:500;text-align:right;font-variant-numeric:tabular-nums}
+.pos{color:var(--good)}.neg{color:var(--bad)}
+.chart{position:relative;height:260px}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap;vertical-align:top}
+th{color:var(--muted);font-weight:500}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+td.wrap{white-space:normal;min-width:160px}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;border:1px solid var(--line)}
+.ok{color:var(--good)}.ng{color:var(--bad)}.wn{color:var(--warn)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+select{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text);max-width:100%}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:720px){.grid2{grid-template-columns:1fr}.chart{height:220px}}
+.note{font-size:12px;color:var(--muted);margin-top:6px}
+details summary{cursor:pointer;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<h1>NBA 퀀트 가상 베팅 대시보드</h1>
+<div class="sub" id="stamp">불러오는 중…</div>
+
+<section><h2>포트폴리오</h2><div class="cards" id="cards"></div>
+<div class="note">시작 자금 포트폴리오별 1,000만 원(가상). CLV는 DraftKings 마감 배당 기준, 플러스면 마감보다 좋은 가격에 산 것.</div></section>
+
+<section><h2>자금 곡선</h2><div class="chart"><canvas id="eq"></canvas></div>
+<div class="note">정산된 베팅 순서별 자금(결정 배당 기준).</div></section>
+
+<section><h2>누적 평균 CLV</h2><div class="chart"><canvas id="clv"></canvas></div>
+<div class="note">0 위로 꾸준히 유지되면 시장보다 먼저 정보를 반영한다는 뜻. 표본이 수백 건은 쌓여야 판단 가능.</div></section>
+
+<section><h2>최근 가상 베팅</h2><div class="tablewrap"><table id="bets"></table></div></section>
+
+<section><h2>경기일별 결정</h2><div class="tablewrap"><table id="daily"></table></div></section>
+
+<section><h2>실전 모델 점검 (log loss, 낮을수록 정확)</h2><div class="tablewrap"><table id="model"></table></div></section>
+
+<section><h2>지표 흐름</h2>
+<div class="row"><select id="game"></select></div>
+<div class="grid2">
+ <div><div class="sub">DraftKings 홈 스프레드 (매시)</div><div class="chart"><canvas id="fline"></canvas></div></div>
+ <div><div class="sub">DRatings 막대 (홈−원정)</div><div class="chart"><canvas id="fdr"></canvas></div></div>
+</div>
+<div class="tablewrap" style="margin-top:10px"><table id="fev"></table></div>
+<details style="margin-top:10px"><summary>지표 선행성 요약 (시각 t의 지표가 이후 마감까지 라인 이동을 맞혔는지)</summary><div class="tablewrap"><table id="fstat"></table></div></details>
+</section>
+
+<section><h2>일일 점검표</h2><div class="tablewrap"><table id="health"></table></div></section>
+
+<section><h2>운영 상태</h2><div class="kv" id="ops" style="max-width:520px"></div></section>
+
+<div class="note" style="text-align:center;margin:20px 0">가상 베팅(실제 돈 아님) 기록입니다. GitHub Actions가 매시간 자동으로 갱신하고, 이 페이지는 10분마다 새 데이터를 불러옵니다.</div>
+</main>
+<script>
+const PF=["early","standard","combo","best"];
+const LABEL={early:"아침 결정",standard:"표준",combo:"결합(DRatings)",best:"최고가"};
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const COLOR=p=>css("--s"+(PF.indexOf(p)+1));
+const won=v=>v==null?"–":Math.round(v).toLocaleString("ko-KR");
+const pct=(v,d=1)=>v==null||isNaN(v)?"–":(v>0?"+":"")+(v*100).toFixed(d)+"%";
+const cls=v=>v==null?"":v>0?"pos":v<0?"neg":"";
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const kst=s=>{if(!s)return"–";const d=new Date(s);return d.toLocaleString("ko-KR",{timeZone:"Asia/Seoul",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false})};
+const charts={};
+async function load(n){const r=await fetch(`data/${n}.json?t=${Date.now()}`,{cache:"no-store"});if(!r.ok)return[];const j=await r.json();return j.rows||[]}
+function table(id,cols,rows){
+  const el=document.getElementById(id);
+  if(!rows.length){el.innerHTML='<tr><td class="sub">아직 기록 없음</td></tr>';return}
+  el.innerHTML="<thead><tr>"+cols.map(c=>`<th>${c[0]}</th>`).join("")+"</tr></thead><tbody>"+
+   rows.map(r=>"<tr>"+cols.map(c=>{const v=c[1](r);return `<td class="${c[2]||""}">${v}</td>`}).join("")+"</tr>").join("")+"</tbody>";
+}
+function lineChart(id,datasets,opts={}){
+  const grid=css("--grid"),muted=css("--muted");
+  if(charts[id])charts[id].destroy();
+  charts[id]=new Chart(document.getElementById(id),{type:"line",data:{datasets},
+   options:{responsive:true,maintainAspectRatio:false,animation:false,parsing:false,
+    interaction:{mode:"nearest",intersect:false},
+    plugins:{legend:{display:datasets.length>1,labels:{color:muted,boxWidth:10,boxHeight:10,usePointStyle:true}},
+     tooltip:{callbacks:{label:c=>`${c.dataset.label}: ${opts.fmt?opts.fmt(c.parsed.y):c.parsed.y}`,title:t=>opts.title?opts.title(t[0]):t[0].label}}},
+    scales:{x:{type:"linear",grid:{color:grid},ticks:{color:muted,callback:opts.xtick||(v=>v)},title:{display:!!opts.xlab,text:opts.xlab,color:muted},reverse:!!opts.xrev},
+     y:{grid:{color:grid},ticks:{color:muted,callback:opts.ytick||(v=>v)}}}}});
+}
+const ds=(label,color,pts,extra={})=>({label,data:pts,borderColor:color,backgroundColor:color,borderWidth:2,pointRadius:4,pointHoverRadius:6,tension:0,...extra});
+
+let FLOW=[],FEV=[];
+async function render(){
+  const [sum,eq,bets,daily,model,health,ops,flow,fev,fst]=await Promise.all(
+   ["summary","equity","bets","daily","model","health","ops","flow","flow_events","flow_stats"].map(load));
+  const o=ops[0]||{};
+  document.getElementById("stamp").textContent=`데이터 기준 ${kst(o.exported_at)} (한국 시각) · 모델 ${o.model_version||"–"}`;
+
+  document.getElementById("cards").innerHTML=PF.map(p=>{const r=sum.find(x=>x.portfolio===p)||{portfolio:p};
+   return `<div class="card"><div class="name"><span class="dot" style="background:${COLOR(p)}"></span>${LABEL[p]}</div>
+   <div class="big">${won(r.bankroll??1e7)}원</div>
+   <div class="kv"><span>변화</span><b class="${cls(r.bankroll_change)}">${pct(r.bankroll_change,2)}</b>
+   <span>전적</span><b>${r.settled?`${r.wins}승 ${r.losses}패${r.pushes?` ${r.pushes}무`:""}`:"–"} · 대기 ${r.pending??0}</b>
+   <span>수익률(건 금액 대비)</span><b class="${cls(r.roi)}">${pct(r.roi)}</b>
+   <span>평균 CLV</span><b class="${cls(r.clv_mean)}">${pct(r.clv_mean,2)}${r.clv_ci_lo!=null?` <span class="sub">[${pct(r.clv_ci_lo)}, ${pct(r.clv_ci_hi)}]</span>`:""}</b>
+   <span>최대 낙폭</span><b>${pct(r.max_drawdown)}</b></div></div>`}).join("");
+
+  const byP=p=>eq.filter(r=>r.portfolio===p);
+  lineChart("eq",PF.filter(p=>byP(p).length).map(p=>ds(LABEL[p],COLOR(p),[{x:0,y:1e7},...byP(p).map(r=>({x:r.n,y:r.bankroll}))])),
+   {fmt:v=>won(v)+"원",ytick:v=>(v/1e4).toLocaleString("ko-KR")+"만",xtick:v=>Number.isInteger(v)?v:"",xlab:"정산된 베팅 수",title:t=>`${t.parsed.x}번째 정산`});
+  lineChart("clv",PF.filter(p=>byP(p).length).map(p=>ds(LABEL[p],COLOR(p),byP(p).filter(r=>r.clv_running_mean!=null).map(r=>({x:r.n,y:r.clv_running_mean})))),
+   {fmt:v=>pct(v,2),ytick:v=>pct(v,0),xtick:v=>Number.isInteger(v)?v:"",xlab:"정산된 베팅 수",title:t=>`${t.parsed.x}번째 정산`});
+
+  const res=r=>r.result==="승"||r.result==="win"?`<span class="ok">${esc(r.result)}</span>`:r.result==="패"||r.result==="loss"?`<span class="ng">${esc(r.result)}</span>`:esc(r.result);
+  table("bets",[["결정",r=>kst(r.placed_at)],["포트폴리오",r=>`<span class="dot" style="background:${COLOR(r.portfolio)}"></span> ${LABEL[r.portfolio]||r.portfolio}`],
+   ["경기",r=>esc(r.game),"wrap"],["선택",r=>esc(r.selection)],["배당",r=>r.price>0?"+"+r.price:r.price,"num"],["EV",r=>pct(r.ev),"num"],
+   ["금액",r=>won(r.stake),"num"],["결과",res],["손익",r=>`<span class="${cls(r.pnl)}">${r.pnl==null?"–":won(r.pnl)}</span>`,"num"],
+   ["CLV",r=>`<span class="${cls(r.clv)}">${pct(r.clv,2)}</span>`,"num"],["현재 라인",r=>esc(r.line_now||"–")],
+   ["결정 후 부상 뉴스",r=>esc(r.news_after||"–"),"wrap"],["놓친 결장",r=>esc(r.missed_out||"–"),"wrap"]],
+   bets.slice().sort((a,b)=>String(b.placed_at).localeCompare(String(a.placed_at))));
+
+  table("daily",[["경기일",r=>esc(r.day)],["포트폴리오",r=>LABEL[r.portfolio]||r.portfolio],["검토",r=>r.reviewed,"num"],["베팅",r=>r.bets,"num"],
+   ["EV 미달",r=>r.skipped_ev,"num"],["데이터 문제",r=>r.skipped_data,"num"],["한도",r=>r.skipped_limit,"num"]],
+   daily.slice().sort((a,b)=>String(b.day).localeCompare(String(a.day))||PF.indexOf(a.portfolio)-PF.indexOf(b.portfolio)));
+
+  const f4=v=>v==null?"–":v.toFixed(4);
+  table("model",[["포트폴리오",r=>LABEL[r.portfolio]||r.portfolio],["기간",r=>esc(r.window)],["경기",r=>r.games,"num"],["우리 모델",r=>f4(r.ll_model),"num"],
+   ["결정 시각 시장",r=>f4(r.ll_market),"num"],["혼합(실제 사용)",r=>f4(r.ll_blend),"num"],["v2.3 그림자",r=>f4(r.ll_v23),"num"],["피나클",r=>f4(r.ll_pinnacle),"num"]],model);
+
+  const hk=k=>k==="정상"?`<span class="ok">✓ 정상</span>`:k==="경고"?`<span class="wn">⚠ 경고</span>`:`<span class="sub">${esc(k)}</span>`;
+  table("health",[["구분",r=>hk(r.kind)],["항목",r=>esc(r.item),"wrap"]],health);
+
+  const okv=[["남은 배당 크레딧",o.credits_remaining],["마지막 배당 수집",kst(o.last_odds_snapshot)],["다음 자동 점검일",o.next_check_date],["점검일",o.check_dates],
+   ["규칙 버전",o.rules_version],["누적 결정",o.total_decisions],["누적 베팅",o.total_bets]];
+  document.getElementById("ops").innerHTML=okv.map(([k,v])=>`<span>${k}</span><b>${esc(v??"–")}</b>`).join("");
+
+  FLOW=flow;FEV=fev;
+  const games=[...new Map(flow.map(r=>[r.game_id,r])).values()].sort((a,b)=>String(b.tip).localeCompare(String(a.tip)));
+  const sel=document.getElementById("game"),prev=sel.value;
+  sel.innerHTML=games.map(g=>`<option value="${esc(g.game_id)}">${kst(g.tip)} · ${esc(g.matchup)}</option>`).join("");
+  if(prev&&games.some(g=>g.game_id===prev))sel.value=prev;
+  drawFlow();
+  table("fstat",[["지표",r=>esc(r.metric)],["상관",r=>r.corr==null?"–":r.corr.toFixed(3),"num"],["같은 방향 비율",r=>pct(r.same_dir,0).replace("+",""),"num"],["표본",r=>r.n,"num"]],fst);
+}
+function drawFlow(){
+  const g=document.getElementById("game").value;
+  const rows=FLOW.filter(r=>r.game_id===g).sort((a,b)=>b.minutes_to_tip-a.minutes_to_tip);
+  const X=r=>-r.minutes_to_tip/60;
+  const xo={xlab:"경기 시작까지 (시간)",xtick:v=>(-v).toFixed(0)+"h",title:t=>`시작 ${(-t.parsed.x).toFixed(1)}시간 전`};
+  const line=[ds("DK 스프레드",css("--s1"),rows.filter(r=>r.dk_spread!=null).map(r=>({x:X(r),y:r.dk_spread})))];
+  const cl=rows.find(r=>r.close_spread!=null);
+  if(cl&&rows.length)line.push(ds("마감",css("--muted"),[{x:Math.min(...rows.map(X)),y:cl.close_spread},{x:0,y:cl.close_spread}],{borderDash:[4,4],pointRadius:0}));
+  const mm=rows.filter(r=>r.model_margin!=null);
+  if(mm.length)line.push(ds("모델 예상(−점수차)",css("--s2"),mm.map(r=>({x:X(r),y:-r.model_margin}))));
+  lineChart("fline",line,{...xo,fmt:v=>(v>0?"+":"")+v.toFixed(1)});
+  lineChart("fdr",[["dr_sharp_line","Sharp Line","--s1"],["dr_bet_trends","Bet Trends","--s2"],["dr_overall","Overall","--s3"]].map(([k,l,c])=>
+    ds(l,css(c),rows.filter(r=>r[k]!=null).map(r=>({x:X(r),y:r[k]})))),{...xo,fmt:v=>v.toFixed(0)});
+  table("fev",[["시각",r=>kst(r.ts)],["사건",r=>esc(r.kind)],["내용",r=>esc(r.text),"wrap"]],
+    FEV.filter(r=>r.game_id===g).sort((a,b)=>String(a.ts).localeCompare(String(b.ts))));
+}
+document.getElementById("game").addEventListener("change",drawFlow);
+render().catch(e=>{document.getElementById("stamp").textContent="데이터를 불러오지 못했습니다: "+e.message});
+setInterval(()=>render().catch(()=>{}),10*60*1000);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>render());
+</script>
+</body>
+</html>
